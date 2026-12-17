@@ -270,6 +270,13 @@ const articles = kept
     sourceCat: r.sourceCat, album: r.album || '', hasAnalysis: !!r.analysis,
   }))
 writeFileSync(join(OUT, 'links/articles.json'), JSON.stringify(articles, null, 1))
+// 被剔除的条目必须逐 id 落账：否则"落盘 N 篇、入册 N-2 篇"这种差额永远只能靠记忆解释
+writeFileSync(join(OUT, 'links/dropped.jsonl'), dropped.map((r) => JSON.stringify({
+  id: r.id, type: r.type, source: r.source, sources: r.sources || [r.source],
+  title: String(r.title || '').slice(0, 80), voteup: r.voteup || 0,
+  bodyChars: bodyLen(r), analysisChars: analysisLen(r),
+  reason: 'stub: 正文<' + MIN_CHARS + '字且无深度分析',
+})).join('\n') + (dropped.length ? '\n' : ''))
 for (const r of kept) {
   const md = [
     r.text,

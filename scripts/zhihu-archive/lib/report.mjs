@@ -116,6 +116,23 @@ export function verifyProject(root, opts = {}) {
     say(`3) 分卷 ${series.length} 册（分卷 ${vols.length}）· 覆盖 ${seen.size}/${arts.length} · 重复 ${dup} · 未归卷 ${uncovered.length} ${A(dup === 0 && uncovered.length === 0, '分卷重复或漏卷')}`)
   } else { say('❌ 缺 links/series.json'); fails.push('no series.json') }
 
+  // 3b) 来源对账：每个源的「落盘 - 合并时剔除」必须等于「入册」，否则就是真丢件
+  const auditPath = join(root, 'links/audit.json')
+  if (existsSync(auditPath)) {
+    try {
+      const au = JSON.parse(readFileSync(auditPath, 'utf8'))
+      const bad = (au.sources || []).filter((s) => s.l3eq4 === false)
+      const l4sum = (au.sources || []).reduce((n, s) => n + (s.L4 || 0), 0)
+      // 断言的是两件事，不是"逐源之和 == 本数"（跨源合并的条目会被两个源各认领一次，本就大于本数）：
+      //   ① 每个源各自平账：落盘 - 合并剔除 == 入册
+      //   ② 没有孤儿：每条都必须归属 9 个源中的至少一个
+      const keys = (au.sources || []).map((s) => s.key)
+      const orphan = arts.filter((a) => ![a.source, ...(a.sources || [])].some((k) => keys.includes(k))).length
+      say(`3b) 来源对账 ${au.sources.length} 源 · 逐源认领合计 ${l4sum}（含跨源重复）· 孤儿 ${orphan} · 未解释缺口 ${au.unknownTotal}${bad.length ? ' · ❌ ' + bad.map((s) => s.label).join(',') : ''} ${A(bad.length === 0 && orphan === 0, '来源对账不平：' + (bad.length ? bad.map((s) => s.label + ' 落盘' + s.L3 + '-剔除≠入册' + s.L4).join('; ') : '') + (orphan ? ' · 孤儿条目 ' + orphan : ''))}`)
+      if (au.unknownTotal) say('    ⚠ 未解释缺口 ' + au.unknownTotal + ' 条（详见 AUDIT.md：属采集中间态已删、需回源重枚举）')
+    } catch (e) { say('3b) 来源对账：audit.json 解析失败 ' + e.message) }
+  } else say('3b) 来源对账：未生成 audit.json（跑 node scripts/project/audit-sources.mjs）')
+
   // 产物新鲜度：PDF 必须不早于 tmp_body 最新源文件（不依赖系统时钟，规避 Spotlight/时区坑）
   let maxSrc = 0
   for (const f of (existsSync(join(root, 'tmp_body')) ? readdirSync(join(root, 'tmp_body')) : [])) {

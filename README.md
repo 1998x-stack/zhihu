@@ -96,6 +96,9 @@ scripts/
     .agents/skills/       harness skill：SKILL.md + 5 篇 references + 2 个自检脚本
   project/                本项目：job.json（19 卷词表）/ build-corpus / rebuild / 分类审计
 archive/legacy/           四代历史脚本，逐目录注明"被谁取代"
+AUDIT.md                  逐源四层对账（声称→枚举→落盘→入册）+ 缺口台账
+COVERAGE.md               五步 × 九源的脚本覆盖矩阵，标出职责空洞
+gaps.csv                  缺口明细（可丢进表格里排序）
 ```
 
 `scripts/README.md` 是脚本的总入口说明。
@@ -111,6 +114,7 @@ archive/legacy/           四代历史脚本，逐目录注明"被谁取代"
 2c) 赞同数覆盖 5240/6401（4 类来源本就不给赞数） ✅
 2d) 原文链接 6401/6401 为可打开页面              ✅
 3) 分卷 19 册 · 覆盖 6401/6401 · 重复 0 · 未归卷 0 ✅
+3b) 来源对账 9 源逐源平账 · 孤儿 0 · 未解释缺口 62（详见 AUDIT.md）✅
 4) 20 个 PDF：页数、体积、新鲜度、图片引用数三方对账 ✅
 5) 每册 HTML 目录锚点数 == 该册篇数               ✅
 6) 交付物 README / index.csv                     ✅
@@ -130,6 +134,10 @@ node scripts/zhihu-archive/.agents/skills/zhihu-archive/scripts/self-test.mjs   
 3. **分类是标题 + 正文的加权关键词打分**，不是语义模型。「综合与人情」这一卷（1364 篇）就是没有明确主题的生活见闻，属正常的兜底，不是垃圾桶——它只收没有任何其他卷得分的条目。
 4. **平票 73 条**靠"命中词更长 → 标题中更早出现 → 卷序"裁决，可用 `classify --explain` 逐条查。
 5. 语料共 6,401 篇，但只有 2,465 篇带深度分析（其余来源没有这一层）。
+6. **62 条缺口答不了**：关注流候选 2,716 与 raw 2,661 之间的 55 条、公众号 111 与 104 之间的 7 条。
+   要追只能回知乎/公众号重新枚举 —— 采集中间态已按清理决定删除，本地无从追溯。逐源账见 `AUDIT.md`。
+7. **覆盖有空洞**（见 `COVERAGE.md`）：kit 的 `source` 只有 `feed/column/member`，
+   收藏夹与公众号仍只能走 `archive/legacy/` 里的老脚本；关注流的采集脚本从未入库。
 
 ---
 

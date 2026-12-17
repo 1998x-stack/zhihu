@@ -1,0 +1,10 @@
+source,L1_claimed,L1_source,L2_enumerated,L3_on_disk,L4_in_book,gap_total,gap_explained,gap_unknown,evidence
+zhihu,2722,"README.md: 共扫描去重内容 2722 条",,123,123,2599,2599,0,"中间态已删（仅 md + README 叙述）"
+xieming,2327,"README.md: 两个收藏夹去重后 2327 条链接",,2293,2291,34,34,0,"中间态已删（仅 md + README 叙述）"
+follow,2716,"README.md: 初筛出 2716 条候选回答",,2465,2465,251,196,55,"中间态已删（仅 md + README 叙述）"
+hot1000,136,"README.md: 命中 136 条(>1000 赞)",100,100,100,36,36,0,"links 清单在"
+soulflare,284,"links/enumerate_meta.json: 端点自报 totals=284",281,281,281,3,3,0,"links 清单在"
+tengxun,778,"links/articles.json（机构号 posts 全量枚举，无端点总数）",778,778,778,0,0,0,"links 清单在"
+laocishuo,71,"README.md: 文章17 + 回答54 = 71 篇",71,71,71,0,0,0,"links 清单在"
+yige,205,"README.md: 全部公开文章 205 篇",205,205,205,0,0,0,"links 清单在"
+weixin,111,"README.md: 5 个内容专辑，当前 104 / 111 已抓",,104,104,7,0,7,"中间态已删（仅 md + README 叙述）"
