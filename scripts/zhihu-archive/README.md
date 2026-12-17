@@ -210,9 +210,9 @@ AppleScript JS: ✅ 已开启
 
 ```bash
 mkdir -p /tmp/pb-selftest && cd /tmp/pb-selftest
-cp /Users/x/Desktop/projects/zhihu-archive-playbook/templates/job.example.json job.json
+cp scripts/project/job.json job.json    # 或 cp job.example.json job.json
 # 把 source 改 feed、limit 改 6、volumes 写两卷，然后：
-node /Users/x/Desktop/projects/zhihu-archive-playbook/bin/zh.mjs all
+JOB=job.json node scripts/zhihu-archive/bin/zh.mjs all
 ```
 
 ---
@@ -223,20 +223,23 @@ node /Users/x/Desktop/projects/zhihu-archive-playbook/bin/zh.mjs all
 （含 `references/contracts.md`、`classification.md`、`troubleshooting.md`、`pdf-rendering.md` 与自检脚本 `scripts/validate-skill.mjs`）。
 
 **可发现性（实测）**：项目级 skill 根 = 「向上找到的第一个含 `.git` 的目录」下的 `.agents/skills`。
-本工作区 `/Users/x/Desktop/projects` 及其上级都**没有** `.git`，因此 projectRoot 就是该目录本身 —— 放在 playbook 子目录里的 skill 不会被发现。做法是加一层软链（单一真源仍在 playbook 内）：
+本仓库有 `.git`，所以只要会话的 cwd 在仓库内，扫描的就是 `<repo>/.agents/skills`。
+skill 本体留在 kit 内部（`scripts/zhihu-archive/.agents/skills/zhihu-archive`），
+仓库根上放一条软链指向它 —— **必须提交这条软链**，否则技能会在新仓库里静默消失
+（悬空软链不会报错，只会让该技能从目录里消失，这是最坏的失败方式）：
 
 ```bash
-mkdir -p <workspace>/.agents/skills
-ln -sfn <abs>/zhihu-archive-playbook/.agents/skills/zhihu-archive <workspace>/.agents/skills/zhihu-archive
+ln -sfn ../../scripts/zhihu-archive/.agents/skills/zhihu-archive .agents/skills/zhihu-archive
 ```
 
-生效验证：本会话的 skill 目录已出现 `zhihu-archive`（文件监听热更新，无需重启）。
+**不要把 skill 直接搬到仓库根**：两个自检脚本用 `resolve(SKILL_DIR, '../../..')` 定位 kit，
+搬上去之后那个路径会变成仓库根，`bin/zh.mjs` 就找不到了（validator 会直接报错）。
 
 自检（两个脚本，都不需要 Chrome）：
 
 ```bash
-node .agents/skills/zhihu-archive/scripts/validate-skill.mjs   # skill 规范自检
-node .agents/skills/zhihu-archive/scripts/self-test.mjs        # 用夹具证明 verify 会失败
+node .agents/skills/zhihu-archive/scripts/validate-skill.mjs   # skill 规范自检（25 项）
+node .agents/skills/zhihu-archive/scripts/self-test.mjs        # 10 个夹具证明 verify 会失败（自带夹具）
 ```
 
 `self-test` 覆盖：有效项目退出 0；缺正文 / 枚举截断 / 缺交付物 / 无图册 退出 1；`NO_IMG_OK=1` 放行；`deny` 语义（只匹配标题 + 兜底卷惰性）。

@@ -11,7 +11,7 @@
  *   node bin/zh.mjs status             # 一眼看进度（用户问"进展如何"时先跑这个）
  * 配置：项目根 job.json（见 templates/job.example.json）
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { osa, jsInTab, tabs, jsReady, enableJsChannel, ensureTab, tabs as allTabs, sleep, execAsync as appleExecAsync } from '../lib/apple.mjs'
@@ -38,6 +38,12 @@ if (cfg.images && !['embed', 'links'].includes(cfg.images)) {
 for (const d of ['links', 'tmp_body']) mkdirSync(join(cfg.root, d), { recursive: true })
 const CH_FILE = join(cfg.root, 'links/channel.json')
 const log = (...a) => console.log(...a)
+// 原子写：先写 .tmp 再 rename。中断只会留下 .tmp，不会留下半截 JSON 把后续所有命令的 JSON.parse 弄崩
+function writeJsonSafe(target, obj, indent = 1) {
+  const tmp = target + '.tmp-' + process.pid
+  writeFileSync(tmp, JSON.stringify(obj, null, indent))
+  renameSync(tmp, target)
+}
 
 // ---------------- 通道抽象（apple / cdp 共用一套 start+poll 语义） ----------------
 function makeChannel(kind, impl) {
@@ -77,8 +83,11 @@ async function detectCdp() {
       ws.onmessage = (e) => { let m; try { m = JSON.parse(String(e.data)) } catch { return }; if (m.id && pend.has(m.id)) { const { r, j } = pend.get(m.id); pend.delete(m.id); m.error ? j(new Error(m.error.message)) : r(m.result) } }
       const cmd2 = (method, params = {}, sid) => { const i = id++; return new Promise((r, j) => { pend.set(i, { r, j }); ws.send(JSON.stringify({ id: i, method, params, ...(sid ? { sessionId: sid } : {}) })) }) }
       const tl = (await cmd2('Target.getTargets')).targetInfos || []
-      const page = tl.find((t) => t.type === 'page')
+      // 共用 random page target 会把用户的标签页导航走（违反不变量 3）：优先知乎页，其次新开一个
+      const pages = tl.filter((t) => t.type === 'page')
+      const page = pages.find((t) => /zhihu\.com/.test(t.url)) || pages[0]
       if (!page) throw new Error('no page')
+      log(pages.some((t) => /zhihu\.com/.test(t.url)) ? '  CDP 目标: 已有知乎标签页' : '  ⚠ CDP 目标: 无知乎标签页，将使用 ' + pages[0].url.slice(0, 40))
       const sid = (await cmd2('Target.attachToTarget', { targetId: page.targetId, flatten: true })).sessionId
       const exec = async (js) => {
         const r = await cmd2('Runtime.evaluate', { expression: js, returnByValue: true }, sid)
@@ -222,7 +231,10 @@ async function cmdLinks() {
         hb.set('页', guard + 1); hb.set('条目', byId.size)
         if (j.paging && j.paging.is_end) { localEnd = true; break }
         if (byId.size >= limit * 3) { reachedEnd = false; break }
-        offset += data.length
+        // 偏移量优先取端点自报的下一页；退回 data.length 会让重复条目把 offset 拖慢（实测 5000+ 语料会假性截断）
+        const next = j && j.paging && j.paging.next
+        const nextOffset = next ? Number((String(next).match(/offset=(\d+)/) || [])[1]) : NaN
+        offset = Number.isFinite(nextOffset) && nextOffset > offset ? nextOffset : offset + data.length
       }
       if (!localEnd) reachedEnd = false
     }
@@ -259,7 +271,7 @@ async function cmdLinks() {
     sampled: cfg.source === 'feed',
     at: Date.now(),
   }
-  writeFileSync(join(cfg.root, 'links/enumerate_meta.json'), JSON.stringify(meta, null, 1))
+  writeJsonSafe(join(cfg.root, 'links/enumerate_meta.json'), meta, 1)
   if (meta.duplicates) log(`ℹ 分页返回 ${meta.rawSeen} 条，去重后 ${collected} 条（端点 totals=${endpointTotals}，差 ${meta.duplicates} 条为翻页重复）`)
   if (meta.truncated) log(`⚠ 未翻到底：端点自报 ${endpointTotals || '?'} 条，只归档 ${all.length} 条（limit=${limit}）—— 调大 limit 后重跑 links`)
   else if (collected > limit) log(`ℹ 采集 ${collected} 条后按赞数取前 ${all.length} 条（feed 无总数可证，按抽样处理）`)
@@ -307,8 +319,11 @@ async function cmdContent() {
   //    而答案页 HTML 仍 200，且 js-initialData 里带 content + voteupCount（列表 API 缺赞数）
   if (String(cfg.contentMode || '') === 'html') {
     const artsAll = JSON.parse(readFileSync(join(cfg.root, 'links/articles.json'), 'utf8'))
-    const need = artsAll.filter((a) => !prog[a.id] || !a.voteup)
-    log(`HTML 模式：需补 ${need.length} 篇（缺正文或缺赞数）`)
+    // html 通道只会 fetch /answer/<id>：文章型条目拿不到正文（实测恒 noanswer），
+    // 所以这里只处理回答，文章留给本函数后半段的文章循环，绝不能在这里 return 掉整轮。
+    const pendingArticles = artsAll.filter((a) => a.type === 'article' && !prog[a.id])
+    const need = artsAll.filter((a) => a.type !== 'article' && (!prog[a.id] || !a.voteup))
+    log(`HTML 模式：需补 ${need.length} 篇回答${pendingArticles.length ? `（另有 ${pendingArticles.length} 篇文章稍后走文章通道）` : ''}`)
     let done = 0
     for (const it of need) {
       const js = `fetch('https://www.zhihu.com/answer/${it.id}', { credentials: 'include' })
@@ -350,7 +365,7 @@ async function cmdContent() {
       if (blockedRun >= 3) {
         log(`\n❌ 连续 ${blockedRun} 条被限流（403）—— 已中止，避免把冷却时间越拖越长。`)
         log('   处置：静默等 8–10 分钟后重跑本命令（progress.json 会续抓）；或把 contentMode 改为 "api" 走另一条通道。')
-        writeFileSync(PROG, JSON.stringify(prog, null, 0))
+        writeJsonSafe(PROG, prog, 0)
         hb.stop(`被限流中止 · 已抓 ${Object.keys(prog).length}/${arts.length}`)
         process.exit(6)
       }
@@ -364,8 +379,8 @@ async function cmdContent() {
       prog[it.id] = 1
       done++
       if (done % 10 === 0) {
-        writeFileSync(PROG, JSON.stringify(prog, null, 0))
-        writeFileSync(join(cfg.root, 'links/articles.json'), JSON.stringify(artsAll, null, 1))
+        writeJsonSafe(PROG, prog, 0)
+        writeJsonSafe(join(cfg.root, 'links/articles.json'), artsAll, 1)
       }
       hb.set('回答', done)
       await sleep(gapMs)
@@ -375,12 +390,13 @@ async function cmdContent() {
         await sleep(restMs)
       }
     }
-    writeFileSync(PROG, JSON.stringify(prog, null, 0))
-    writeFileSync(join(cfg.root, 'links/articles.json'), JSON.stringify(artsAll, null, 1))
+    writeJsonSafe(PROG, prog, 0)
+    writeJsonSafe(join(cfg.root, 'links/articles.json'), artsAll, 1)
     hb.stop()
     if (fails.length) log(`⚠ 失败 ${fails.length} 条: ${fails.slice(0, 8).join(',')}（重跑本命令会续抓）`)
-    log('下一步: node bin/zh.mjs classify --write')
-    return
+    if (!pendingArticles.length) { log('下一步: node bin/zh.mjs classify --write'); return }
+    log(`→ 落到文章通道：${pendingArticles.length} 篇`)
+    // 不 return：继续走下面的文章抓取循环
   }
 
   const bodyOf = (j) => (j && j.content)
@@ -443,7 +459,7 @@ async function cmdContent() {
         await ch.exec(`delete window.__c['${it.id}']`).catch(() => {})
       }
       hb.set('回答', Object.keys(prog).length)
-      writeFileSync(PROG, JSON.stringify(prog, null, 0))
+      writeJsonSafe(PROG, prog, 0)
       if (meta.end) break
       offset += meta.n
     }
@@ -471,11 +487,21 @@ async function cmdContent() {
       }
       break
     }
+    // 逐篇路径此前没有 fail-fast：连撞 3 次 403 会按 15/30/45/60s 阶梯逐条磨，把冷却时间越拖越长
+    if (isBlocked(one)) blockedRun++
+    else if (one && one.c) blockedRun = 0
+    if (blockedRun >= 3) {
+      log(`\n❌ 连续 ${blockedRun} 条被限流（403）—— 已中止（逐篇路径）。`)
+      log('   处置：静默等 8–10 分钟后重跑本命令（progress.json 会续抓）；或把 contentMode 改为 "html" 走另一条通道。')
+      writeJsonSafe(PROG, prog, 0)
+      hb.stop(`被限流中止 · 已抓 ${Object.keys(prog).length}/${arts.length}`)
+      process.exit(6)
+    }
     if (!one || !one.c) { fails.push(it.id); hb.set('失败', fails.length); await sleep(gapMs); continue }
     if (one.e) blocked++
     writeBody(it, one)
     okCount++
-    if ((i + 1) % 5 === 0) writeFileSync(PROG, JSON.stringify(prog, null, 0))
+    if ((i + 1) % 5 === 0) writeJsonSafe(PROG, prog, 0)
     const elapsed = (Date.now() - t0) / 1000
     const perItem = elapsed / Math.max(1, i + 1)
     const left = Math.max(0, still.length - (i + 1))
@@ -483,7 +509,7 @@ async function cmdContent() {
     hb.set(`回答 ${Object.keys(prog).length}/${arts.length} · 本轮 ${okCount}/${still.length} · ETA ${eta}${blocked ? ' · 限流' + blocked : ''}`, Object.keys(prog).length)
     await sleep(gapMs)
   }
-  writeFileSync(PROG, JSON.stringify(prog, null, 0))
+  writeJsonSafe(PROG, prog, 0)
   writeFileSync(join(cfg.root, 'links/content_stats.json'), JSON.stringify({
     mode: String(cfg.contentMode || 'api'), gapMs, restEvery: Number(cfg.contentRestEvery || 0), restMs: Number(cfg.contentRestMs || 0),
     thisRun: { ok: okCount, fails: fails.length, blocked, seconds: Math.round((Date.now() - t0) / 1000), perItemMs: okCount ? Math.round((Date.now() - t0) / okCount) : 0 },
@@ -504,7 +530,7 @@ async function cmdContent() {
       id: it.id, type: 'article', title: ok2.title || it.title, author: '', url: it.url, voteup: it.voteup, created: 0, md: zh2md(html),
     }, null, 1), 'utf8')
     prog[it.id] = 1
-    writeFileSync(PROG, JSON.stringify(prog, null, 0))
+    writeJsonSafe(PROG, prog, 0)
     hb.set('文章', articles.length)
   }
   hb.stop(`共 ${Object.keys(prog).length}/${arts.length}`)
@@ -538,7 +564,7 @@ function cmdClassify() {
   if (flag('--write')) {
     // 不能写 || '全集'：空字符串必须能关掉"全集"卷，否则 17 卷的书会多印一册把整本重印一遍（约翻倍页数）
     const series = toSeries(arts, cfg.volumes, cfg.fullName, bodyOf)
-    writeFileSync(join(cfg.root, 'links/series.json'), JSON.stringify(series, null, 1))
+    writeJsonSafe(join(cfg.root, 'links/series.json'), series, 1)
     log(`\n写入 links/series.json: ${series.map((s) => s.name + '=' + s.articles.length).join(' | ')}`)
     log(`下一步: node bin/zh.mjs build`)
   } else log(`\n（未写入）确认分布后执行: node bin/zh.mjs classify --write`)
@@ -672,18 +698,30 @@ async function cmdVotes() {
       if (!k) return { e: 'empty' };
       return (typeof box[k].voteupCount === 'number') ? { v: box[k].voteupCount } : { e: 'novote' };
     })`
+  // 文章型（zhuanlan）不在 answers 命名空间：拿 /api/v4/answers/<id> 只会拿到 404，
+  // 三次之后又会被当成"赛道全 403"而 exit 6（实测误判）。文章赞数走 zhuanlan 文章页。
+  const articleJs = (id) => `fetch('https://zhuanlan.zhihu.com/p/${id}',{credentials:'include'})
+    .then(function(r){ return r.ok ? r.text() : { __s: r.status } })
+    .then(function(t){
+      if (typeof t !== 'string') return { e: t.__s };
+      var m = t.match(/voteupCount\"?\s*:\s*(\d+)/);
+      return m ? { v: Number(m[1]) } : { e: 'novote' };
+    })`
+  let articleSkipped = 0
   for (const a of need) {
     let v = null
-    for (const js of [apiJs(a.id), htmlJs(a.id)]) {
+    const chain = a.type === 'article' ? [articleJs(a.id)] : [apiJs(a.id), htmlJs(a.id)]
+    for (const js of chain) {
       let r = null
       try { r = await ch.execAsync(js, { tries: 30, gap: 400 }) } catch (e) { r = null }
       if (r && typeof r.v === 'number') { v = r.v; break }
     }
+    if (v === null && a.type === 'article') { articleSkipped++; continue }
     if (v === null) {
       dead++
       hb.set(`赛道全 403，已连续 ${dead} 次，等待 90s`)
       if (dead >= 3) {
-        writeFileSync(P, JSON.stringify(arts, null, 1))
+        writeJsonSafe(P, arts, 1)
         hb.stop(`被限流中止 · 已回填 ${ok}/${need.length}`)
         log('   处置：等 8–10 分钟后重跑 node bin/zh.mjs votes（已回填的不再重复）')
         process.exit(6)
@@ -694,11 +732,12 @@ async function cmdVotes() {
     dead = 0
     a.voteup = v
     ok++
-    if (ok % 20 === 0) writeFileSync(P, JSON.stringify(arts, null, 1))
+    if (ok % 20 === 0) writeJsonSafe(P, arts, 1)
     hb.set(`赞数 ${ok}/${need.length} · 剩余 ${need.length - ok}`)
     await sleep(gapMs)
   }
-  writeFileSync(P, JSON.stringify(arts, null, 1))
+  writeJsonSafe(P, arts, 1)
+  if (articleSkipped) log(`⚠ ${articleSkipped} 篇文章型条目的赞数未取到（文章页结构变动时会发生），已跳过而非记为限流`)
   syncBodies()   // 回填只写清单时正文副本会与清单脱钩，收尾统一对齐
   hb.stop(`回填 ${ok} 条`)
   log('下一步: node bin/zh.mjs build && node bin/zh.mjs docs && node bin/zh.mjs verify')
