@@ -76,7 +76,7 @@ body{font-family:"PingFang SC","Hiragino Sans GB","Songti SC",sans-serif;color:#
 .cover .sub{font-size:12.5pt;color:#4b4136}.cover .sub b{color:${t.ac};font-size:15.5pt}.cover .meta{margin-top:22mm;color:#8a8178;font-size:9.5pt;line-height:2.1}
 .toc h2{font-family:"Songti SC",serif;font-size:20pt;color:${t.dark};border-bottom:2px solid ${t.quoteBd};padding-bottom:5mm;margin:0 0 6mm}
 .toc .row{display:flex;align-items:baseline;padding:2mm 0;border-bottom:1px dotted #cfd9e4;color:#333;text-decoration:none}
-.toc .tnum{width:12mm;color:${t.ac};font-weight:700;font-size:10pt}.toc .ttitle{flex:1;font-size:10.8pt}
+.toc .tnum{width:12mm;color:${t.ac};font-weight:700;font-size:10pt}.toc .ttitle{flex:1;font-size:10.8pt}.toc .tmeta{color:#9a9089;font-size:8.6pt;margin-left:3mm;white-space:nowrap;flex:none}
 .article{break-before:page}.article .mhead{border-bottom:2px solid ${t.ac};padding-bottom:5.5mm;margin-bottom:8mm}
 .article .chip{display:inline-block;background:${t.ac};color:#fff;border-radius:999px;min-width:12mm;text-align:center;padding:1.4mm 0;font-size:10pt;font-weight:700}
 .article h1.title{font-family:"Songti SC",serif;font-size:18.5pt;line-height:1.5;color:${t.dark};margin:4.5mm 0 3mm}
@@ -138,17 +138,25 @@ export async function buildSeries({ root, series, theme = 'blue', eyebrow = '文
     const arts = g.articles.filter((a) => existsSync(join(BODY, a.id + '.json')))
     if (!arts.length) { skipped.push(g.name); continue }
     for (const a of arts) seenIds.add(String(a.id))
+    // 同名标题必须可区分：实测全书 386 个标题重复、覆盖 3004 篇，最大 21 个回答同题
+    const normT = (t) => String(t).replace(/\s+/g, '').slice(0, 60)
+    const tGroups = new Map()
+    arts.forEach((a, i) => { const k = normT(a.title); if (!tGroups.has(k)) tGroups.set(k, []); tGroups.get(k).push(i) })
+    const dupOf = (i) => { const g = tGroups.get(normT(arts[i].title)) || []; return g.length > 1 ? '（' + (g.indexOf(i) + 1) + '/' + g.length + '）' : '' }
     const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><style>${css(t)}</style></head><body>
 <div class="cover"><div class="eyebrow">${esc(eyebrow)}</div><h1>${esc(g.name)}</h1><div class="rule"></div>
 <div class="sub">共 <b>${arts.length}</b> 篇</div>
 <div class="meta">生成日期：${new Date().toLocaleDateString('zh-CN')}<br/>仅供个人学习与研究整理 · 版权归原作者</div></div>
-<div class="toc"><h2>本册目录</h2>${arts.map((a, i) => `<a class="row" href="#a-${i}"><span class="tnum">${String(i + 1).padStart(2, '0')}</span><span class="ttitle">${esc(a.title)}</span></a>`).join('')}</div>
+<div class="toc"><h2>本册目录</h2>${arts.map((a, i) => `<a class="row" href="#a-${i}"><span class="tnum">${String(i + 1).padStart(2, '0')}</span><span class="ttitle">${esc(a.title)}${dupOf(i)}</span><span class="tmeta">${(a.author ? esc(a.author) + ' · ' : '') + (a.voteup ? '👍 ' + Number(a.voteup).toLocaleString('en-US') : '')}</span></a>`).join('')}</div>
 ${arts.map((a, i) => {
       let md = ''; try { md = JSON.parse(readFileSync(join(BODY, a.id + '.json'), 'utf8')).md || '' } catch { md = '（正文缺失）' }
       const bits = []
       if (a.voteup) bits.push(`👍 <b>${Number(a.voteup).toLocaleString('en-US')}</b> 赞同`)
       if (a.author) bits.push(esc(a.author))
       if (a.created) bits.push(`发布 <b>${fmtDate(a.created)}</b>`)
+      // 高赞却极短 = 采集时正文没抓全（实测 192 篇，最极端 13 字 / 76,512 赞）：不删，但让读者看见
+      const plain = String(md).replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/^#.*$/gm, ' ').replace(/^>.*$/gm, ' ').replace(/\s+/g, '').length
+      if ((plain < 200 && Number(a.voteup) >= 1000) || plain < 40) bits.push('⚠ 正文疑为截断')
       return `<div class="article" id="a-${i}"><div class="mhead"><span class="chip">第 ${i + 1} 篇</span><h1 class="title">${esc(a.title)}</h1><div class="meta">${bits.join('　·　')}</div></div>${mdToHtml(md, { images })}${a.url ? `<div class="src">原文：<a href="${esc(a.url)}">${esc(a.url)}</a></div>` : ''}</div>`
     }).join('\n')}</body></html>`
     const num = g.__gi || gi + 1   // --only 单卷重印时保留原始卷号，避免覆盖别册的 html
