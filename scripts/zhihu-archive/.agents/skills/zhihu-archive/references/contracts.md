@@ -8,7 +8,7 @@ Every rule below was observed on macOS with Chrome 159 and recorded with a comma
 
 Consequence: treat equation URLs as **content, not assets**. Decode the `tex` parameter and emit it as inline monospace text (`<code class="eq">`). Outcome on a 281-answer technical corpus: 4226 formulas preserved, 4 real photos still embedded, zero network dependency at print time.
 
-Verification rule that follows: expected images must exclude `/equation` URLs, and the PDF's `/Image` object count must match the remaining photo count plus template decorations.
+Verification rule that follows: expected images must exclude `/equation` URLs, and in `embed` mode the PDF's `/Image` object count must be ≥1 when the volume has photos; in `links` mode the PDF must carry **zero** image objects while every body image reference appears as one `imgref` block (verified two-sidedly).
 
 ## Answer list burst limit and the HTML fallback
 

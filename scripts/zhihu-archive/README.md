@@ -102,7 +102,7 @@ AppleScript JS: ✅ 已开启
 - `source`：`column`（专栏，**必须走 `/items`** 才能拿到回答型条目：实测 72 → 71 唯一）、`member`（个人主页，**必须两个端点合取**：`/answers` 用 hex id（实测 256 条）、`/articles` 只认 `url_token`（实测 24 篇，hex id 直接 404））、`feed`（首页信息流，DOM 滚动）。
 - `feed` 专用：`threshold`（赞同下限）；`column/member` 专用：`target`（专栏 id / 用户 id 或 url_token）。
 - `limit`（按赞数取前 N）对**所有 source 生效**。专栏/个人主页的端点会自报总数（实测个人主页 256 回答 + 24 文章 = 280）：归档数少于总数时写 `truncated: true`，`verify` 直接失败。信息流没有总数，按**抽样**记录（`sampled: true`）并通过验收 —— 报告里要写"抽样"。
-- `batch`：正文并发批大小（默认 5，实测最优区间 4–8）。
+- `batch`：**已废弃**（批量预取不可靠，正文逐篇返回）；配置里留着不会报错，但不再生效。
 
 ---
 

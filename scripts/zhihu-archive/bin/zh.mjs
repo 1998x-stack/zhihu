@@ -30,6 +30,11 @@ const cfgPath = process.env.JOB || resolve(process.cwd(), 'job.json')
 if (!existsSync(cfgPath)) { console.error(`缺少配置 ${cfgPath}（可从 ${KIT}/templates/job.example.json 复制）`); process.exit(2) }
 const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'))
 cfg.root = resolve(dirname(cfgPath), cfg.root || '.')
+// images 必须是 embed|links：拼错不许静默退回内嵌（与 source 的『未知 source』同一条原则）
+if (cfg.images && !['embed', 'links'].includes(cfg.images)) {
+  console.error('未知 images 模式: ' + JSON.stringify(cfg.images) + '（支持 embed / links）')
+  process.exit(2)
+}
 for (const d of ['links', 'tmp_body']) mkdirSync(join(cfg.root, d), { recursive: true })
 const CH_FILE = join(cfg.root, 'links/channel.json')
 const log = (...a) => console.log(...a)
@@ -580,7 +585,7 @@ function cmdDocs() {
   ser.forEach((g, i) => L.push(`| ${String(i + 1).padStart(2, '0')} | ${g.name} | ${g.articles.length} |`))
   L.push('', '## 内容清单（按赞数降序）', '', '| # | 赞 | 标题 |', '| --- | --- | --- |')
   arts.forEach((a, i) => L.push(`| ${i + 1} | ${a.voteup ? fmt(a.voteup) : '-'} | ${String(a.title).replace(/\|/g, '\\|')} |`))
-  L.push('', '## 产物', '- `tmp_body/<id>.json` — 正文 Markdown（真实图 URL）', '- `pdf/` — 总览 + 全集 + 分卷', '- `index.csv` — 全量索引', '', '版权归原作者所有，仅供个人学习整理。')
+  L.push('', '## 产物', '- `tmp_body/<id>.json` — 正文 Markdown（图片按 job.json.images：embed 内嵌 / links 图注+链接）', '- `pdf/` — 总览 + 全集 + 分卷', '- `index.csv` — 全量索引', '', '版权归原作者所有，仅供个人学习整理。')
   writeFileSync(join(cfg.root, 'README.md'), L.join('\n'))
   log(`写入 README.md / index.csv（${arts.length} 篇，${ser.length} 册）`)
 }
@@ -694,6 +699,7 @@ async function cmdVotes() {
     await sleep(gapMs)
   }
   writeFileSync(P, JSON.stringify(arts, null, 1))
+  syncBodies()   // 回填只写清单时正文副本会与清单脱钩，收尾统一对齐
   hb.stop(`回填 ${ok} 条`)
   log('下一步: node bin/zh.mjs build && node bin/zh.mjs docs && node bin/zh.mjs verify')
 }

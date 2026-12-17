@@ -116,11 +116,11 @@ archive/legacy/           四代历史脚本，逐目录注明"被谁取代"
 6) 交付物 README / index.csv                     ✅
 ```
 
-两个不需要浏览器与网络的自检门：
+两个自检门，都不需要浏览器、网络或任何遗留项目目录（夹具现场合成）：
 
 ```bash
 node scripts/zhihu-archive/.agents/skills/zhihu-archive/scripts/validate-skill.mjs   # 25 项 skill 规范断言
-node scripts/zhihu-archive/.agents/skills/zhihu-archive/scripts/self-test.mjs        # 8 个夹具：证明 verify 真的会失败
+node scripts/zhihu-archive/.agents/skills/zhihu-archive/scripts/self-test.mjs        # 10 个夹具：证明 verify 真的会失败
 ```
 
 ## 六、已知限制

@@ -46,6 +46,7 @@ Every step is idempotent and resumable:
 
 | command | writes | notes |
 | --- | --- | --- |
+| `preflight` | `links/channel.json` | probes CDP/AppleScript + login, prints the next command |
 | `links` | `links/articles.json` | rewrites from scratch |
 | `content` | `tmp_body/<id>.json` | resumes from `links/progress.json`; `contentMode:"html"` bypasses API throttling and recovers 赞同数 |
 | `classify` | nothing unless `--write` | audit only |
@@ -56,32 +57,22 @@ Every step is idempotent and resumable:
 | `docs` | `README.md`, `index.csv` | `all` calls it |
 | `verify` | nothing | sets its own exit code |
 | `status` | nothing | answer "how is it going" from this, never from memory |
+| `all` | everything above | links → content → classify → build → docs → verify; aborts before classify when the fallback share is >10% (use `--force`) |
 
 Do not re-implement a step; if a step is wrong, fix the kit and say so.
 
 ## Image mode is a per-project switch
 
-`job.json.images` decides what a Markdown image becomes in the PDF:
-
-| value | rendering | when |
-| --- | --- | --- |
-| `embed` (default) | real `<img class="artimg">`, printed from the live CDN | small archives, image-heavy subjects |
-| `links` | no image at all: `图 N + the original URL` block (`class="imgref"`) | large text-first books, offline/distributed builds |
-
-`verify` follows the same switch: in `links` mode it compares the **image references in the
-bodies** against the **`imgref` blocks in the volume HTML** (two-sided), and stops demanding
-embedded PDF image objects. `NO_IMG_OK=1` still exists but only as a blunt override — prefer
-`images` in `job.json`.
-
-Known limit: if every image in the corpus carries the literal alt `image` (lost at scrape time), the caption can only be
-`图 N` + URL. Do not promise real captions for a frozen corpus; that needs a re-scrape.
+`job.json.images` decides what a Markdown image becomes: `embed` (real <img>, printed from the CDN) or `links` (no image at all — a `图 N` block carrying the original URL). `verify` follows the same switch. Details and the link-mode
+checklist live in [pdf-rendering](references/pdf-rendering.md). Never promise real captions for a frozen corpus:
+if the stored alt text is a literal `image`, the caption can only be a number plus the URL.
 
 ## Invariants you must not break
 
 1. **Do not launch, quit, or restart the browser.** `preflight` only activates the existing window. If any output suggests quitting Chrome, treat it as a kit bug.
 2. **Do not try to inherit cookies.** macOS TCC denies the Chrome profile and Chrome 136+ blocks remote debugging on the default profile. Use the AppleScript channel that reuses the live window.
 3. **Address a tab by index**, never "the active tab".
-4. **Never bare-poll asynchronous JS**, and **reset the result global before starting the work** — otherwise you read the previous round's value and loop forever. Return **one item per call**: a ~100 KB return corrupts the payload (6 answers at once killed a run that had survived 48).
+4. **Never bare-poll asynchronous JS**, and **reset the result global before starting the work** — otherwise you read the previous round's value and loop forever. Return **one item per call**: a ~100 KB **of a multi-item return** corrupts the payload (single bodies are capped at 900 000 chars and returned one at a time) (6 answers at once killed a run that had survived 48).
 5. **Parse the DOM for feed items.** Requests come from a Service Worker, so patching `fetch`/`XHR` captures nothing.
 6. **Assert visibility only where scrolling runs.** Hidden tabs throttle lazy loading; capture does not need a foreground window.
 7. **Images are real or absent.** Emit real `<img>`, rewrite to `_720w` keeping any `?query`, and de-duplicate an image served as both `_r` and `_720w`.
