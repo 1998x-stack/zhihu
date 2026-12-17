@@ -38,11 +38,11 @@ scripts/
 | `lao-cishuo-shuihu` | 知乎·专栏 | 71 | `tmp_body` json |
 | `weixin-gonghangx` | 公众号·躬行客 | 104 | `wx_body/` md |
 
-源目录默认在 `--root /Users/x/Desktop/projects`。仓库里不带语料，语料以 Release 附件提供：
+源目录默认在 `--root /Users/x/Desktop/projects`。仓库自带打包语料（30 MB）：
 
 ```bash
-curl -LO <release>/corpus-2026-12.zip && unzip -q corpus-2026-12.zip -d corpus/
-node scripts/project/rebuild.mjs --skip-corpus   # 只用现成语料重印
+unzip -q corpus/corpus-2026-12.zip     # 解出 corpus/{links,tmp_body}
+node scripts/project/rebuild.mjs --skip-corpus   # 直接用已解压的语料重印
 ```
 
 ## 常用命令

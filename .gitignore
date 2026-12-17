@@ -1,10 +1,8 @@
-# 语料（以 Release 附件 corpus-*.zip 提供，不入库）
-corpus/
-dist/
-# 中间态与本地配置
+# 语料：只提交打包好的 zip，解压出来的目录不入库
+corpus/*
+!corpus/corpus-2026-12.zip
+# 中间产物
 pdf/html/
 *.log
 .DS_Store
 node_modules/
-# 历史脚本的依赖目录
-archive/legacy/**/node_modules/

@@ -67,11 +67,10 @@
 ```bash
 git clone https://github.com/1998x-stack/zhihu && cd zhihu
 
-# 语料不在 Git 里，先取 Release 附件
-curl -LO https://github.com/1998x-stack/zhihu/releases/download/corpus-2026-12/corpus-2026-12.zip
-unzip -q corpus-2026-12.zip            # → corpus/{links,tmp_body}
+# 语料以 zip 随仓库提供（30 MB / 6406 个文件），解出来即可重建
+unzip -q corpus/corpus-2026-12.zip      # 解出 corpus/{links,tmp_body}
 
-# 一条命令重印整本书（分类 → 19 册 PDF → 清单 → 断言式验收）
+# 一条命令重印整本书：分类 → 19 册 PDF → 清单 → 断言式验收
 node scripts/project/rebuild.mjs --skip-corpus
 ```
 
