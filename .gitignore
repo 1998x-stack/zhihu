@@ -6,3 +6,5 @@ pdf/html/
 *.log
 .DS_Store
 node_modules/
+# 站点产物（发布到 gh-pages 分支，不入 main）
+site/

@@ -6,6 +6,13 @@
 node scripts/project/rebuild.mjs        # 语料 → 分类 → PDF → 清单 → 验收（约 20 分钟）
 ```
 
+## 从哪读起
+
+- `../AGENTS.md` — **维护与扩写手册**：加一篇 / 加一卷 / 加一源怎么做、禁忌清单、提交前检查表
+- `zhihu-archive/LESSONS.md` — **39 条实测教训**（含 playbook 的 R1–R7 归宿）：为什么代码长这样，删掉哪条保证会复发
+- `zhihu-archive/SKILL.md` 与 `references/` — 给 agent 的操作契约与细节
+- `../AUDIT.md` / `../COVERAGE.md` — 逐源对账与脚本覆盖矩阵（生成物）
+
 ## 目录
 
 ```
