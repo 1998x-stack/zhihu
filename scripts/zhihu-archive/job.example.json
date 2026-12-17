@@ -1,0 +1,18 @@
+{
+  "title": "示例：某专栏全集",
+  "root": ".",
+  "source": "column",
+  "target": "c_000000000000000000",
+  "limit": 100,
+  "threshold": 1000,
+  "batch": 5,
+  "theme": "brown",
+  "eyebrow": "专 栏 合 集",
+  "fullName": "全集",
+  "feedUrl": "https://www.zhihu.com/",
+  "volumes": [
+    { "name": "AI与大模型", "must": ["大模型|LLM|GPT"], "boost": ["AI", "模型", "提示词"], "deny": [] },
+    { "name": "编程与技术", "must": [], "boost": ["代码", "编程", "架构", "性能"], "deny": [] },
+    { "name": "其他", "must": [], "boost": [], "deny": [] }
+  ]
+}

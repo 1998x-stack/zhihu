@@ -1,0 +1,4 @@
+interface:
+  display_name: "Zhihu Archive"
+  short_description: "Archive Zhihu sources into verified illustrated PDFs"
+  default_prompt: "Use $zhihu-archive to archive a Zhihu account, column, or feed into Markdown, classified volumes, and verified PDFs."

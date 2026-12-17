@@ -1,0 +1,10 @@
+# 语料（以 Release 附件 corpus-*.zip 提供，不入库）
+corpus/
+dist/
+# 中间态与本地配置
+pdf/html/
+*.log
+.DS_Store
+node_modules/
+# 历史脚本的依赖目录
+archive/legacy/**/node_modules/
