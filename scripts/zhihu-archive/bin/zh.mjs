@@ -289,9 +289,8 @@ async function cmdContent() {
   const todo = arts.filter((a) => !prog[a.id])
   const answers = todo.filter((a) => a.type === 'answer')
   const articles = todo.filter((a) => a.type === 'article')
-  log(`待抓 ${todo.length}（回答 ${answers.length} / 文章 ${articles.length}），批大小 ${cfg.batch || 5}`)
+  log(`待抓 ${todo.length}（回答 ${answers.length} / 文章 ${articles.length}）`)
   const hb = heartbeat('content', 4000)
-  const B = cfg.batch || 5
   const gapMs = Math.max(0, Number(cfg.contentGap != null ? cfg.contentGap : 1200))
   const fails = []
   // 限流计数器：html 模式（③）和逐篇兜底（②）共用 —— 必须在这里声明。
@@ -546,7 +545,8 @@ async function cmdBuild() {
   const oi = argv.indexOf('--only')
   if (oi >= 0) {
     const want = String(argv[oi + 1] || '')
-    const hit = series.filter((s) => s.name.includes(want))
+    // 记下原始卷号：buildSeries 用 __gi 决定文件名，否则 --only 会把 series-01.html 覆盖成别的卷
+    const hit = series.map((s, i) => ({ ...s, __gi: i + 1 })).filter((s) => s.name.includes(want))
     if (!hit.length) { console.error('没有匹配的卷: ' + want + '（现有: ' + series.map((s) => s.name).join(' / ') + '）'); process.exit(2) }
     series = hit
     log('仅生成: ' + hit.map((s) => s.name).join(' / '))
@@ -600,6 +600,17 @@ function cmdStatus() {
 async function cmdAll() {
   await cmdLinks()
   await cmdContent()
+  // 兜底率超标时 all 不该替人决定：审计不过就停在这里，--force 才继续（SKILL §Tuning 的要求）
+  {
+    const arts = JSON.parse(readFileSync(join(cfg.root, 'links/articles.json'), 'utf8'))
+    const bodyOf = (a) => { try { return JSON.parse(readFileSync(join(cfg.root, 'tmp_body', a.id + '.json'), 'utf8')).md || '' } catch { return '' } }
+    const au = audit(arts, cfg.volumes, bodyOf)
+    if (!au.ok && !flag('--force')) {
+      log(`\n❌ 兜底「${au.fallbackName}」${au.fallback} 篇 = ${au.fallbackPct}%（>10%）—— 已停在分类前。`)
+      log('   处置：调 job.json 的 must/boost，或正式把兜底卷命名成一个真实主题卷；确实要放行就加 --force。')
+      process.exit(4)
+    }
+  }
   argv.push('--write'); cmdClassify()
   await cmdBuild()
   cmdDocs()

@@ -13,7 +13,8 @@ export const THEMES = {
   red: { ac: '#9c3b2f', ac2: '#8c2f1f', dark: '#5b1a12', quote: '#faf3e6', quoteBd: '#d8a86a', code: '#f4f1ea' },
   brown: { ac: '#8a5a2b', ac2: '#6f4620', dark: '#3f2a17', quote: '#f7f0e4', quoteBd: '#dcc39a', code: '#f5f1e8' },
 }
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+// Chrome 路径可覆盖：公开仓库会被 Linux/CI 拿去跑，硬编码 macOS 路径会让 build 直接 ENOENT
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const fmtDate = (ts) => ts ? new Date(Number(ts) * (Number(ts) > 1e12 ? 1 : 1000)).toLocaleDateString('zh-CN') : ''
@@ -96,15 +97,29 @@ table{width:100%;border-collapse:collapse;margin-top:8mm;font-size:10.5pt}th{bac
 td{border-bottom:1px solid #dce4ec;padding:2.4mm 3mm}tr.total td{font-weight:700;border-top:2px solid ${t.ac}}`
 }
 
-export function renderPdf(htmlPath, pdfPath, { profile = '/tmp/zh-pdf-profile', timeoutMs = 5400000 } = {}) {
+/** PDF 完整性：只有 %PDF 头 + %%EOF 尾齐备才算印成功（旧逻辑只看体积 >1000B，半截文件会被当成成品） */
+export function pdfLooksComplete(target) {
+  try {
+    const size = statSync(target).size
+    if (size < 1000) return false
+    const buf = readFileSync(target)
+    const head = buf.subarray(0, 5).toString('latin1')
+    const tail = buf.subarray(Math.max(0, size - 2048)).toString('latin1')
+    return head === '%PDF-' && tail.includes('%%EOF')
+  } catch { return false }
+}
+
+export function renderPdf(htmlPath, pdfPath, { profile = '/tmp/zh-pdf-profile-' + process.pid, timeoutMs = 5400000 } = {}) {
   return new Promise((resolve, reject) => {
     try { rmSync(pdfPath, { force: true }) } catch {}
     const p = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
       '--disable-background-networking', `--user-agent=${UA}`, `--user-data-dir=${profile}`,
       '--no-pdf-header-footer', '--virtual-time-budget=45000', '--print-to-pdf=' + pdfPath, 'file://' + htmlPath], { stdio: 'ignore' })
+    // 没有 error 监听时，ENOENT 会变成未捕获异常直接掀翻整个 build，而不会进 skipped 列表
+    p.on('error', (e) => reject(new Error('无法启动 Chrome（' + CHROME + '）: ' + e.message + ' → 可用 CHROME=<路径> 覆盖')))
     const t0 = Date.now()
     const int = setInterval(() => {
-      try { if (existsSync(pdfPath) && statSync(pdfPath).size > 1000) { clearInterval(int); p.kill('SIGKILL'); return resolve() } } catch {}
+      try { if (pdfLooksComplete(pdfPath)) { clearInterval(int); p.kill('SIGKILL'); return resolve() } } catch {}
       if (Date.now() - t0 > timeoutMs) { clearInterval(int); p.kill('SIGKILL'); reject(new Error('render timeout: ' + pdfPath)) }
     }, 400)
   })
@@ -136,9 +151,10 @@ ${arts.map((a, i) => {
       if (a.created) bits.push(`发布 <b>${fmtDate(a.created)}</b>`)
       return `<div class="article" id="a-${i}"><div class="mhead"><span class="chip">第 ${i + 1} 篇</span><h1 class="title">${esc(a.title)}</h1><div class="meta">${bits.join('　·　')}</div></div>${mdToHtml(md, { images })}${a.url ? `<div class="src">原文：<a href="${esc(a.url)}">${esc(a.url)}</a></div>` : ''}</div>`
     }).join('\n')}</body></html>`
-    const hf = join(HTML, `series-${String(gi + 1).padStart(2, '0')}.html`)
+    const num = g.__gi || gi + 1   // --only 单卷重印时保留原始卷号，避免覆盖别册的 html
+    const hf = join(HTML, `series-${String(num).padStart(2, '0')}.html`)
     writeFileSync(hf, html, 'utf8')
-    const fn = `${String(gi + 1).padStart(2, '0')}-${g.name.replace(/[\\/:*?"<>|]/g, '-')}.pdf`
+    const fn = `${String(num).padStart(2, '0')}-${g.name.replace(/[\\/:*?"<>|]/g, '-')}.pdf`
     try { await renderPdf(hf, join(PDF, fn)); built.push({ name: g.name, file: fn }); if (onProgress) onProgress(fn) }
     catch (e) { skipped.push(g.name + '(' + e.message + ')') }
   }

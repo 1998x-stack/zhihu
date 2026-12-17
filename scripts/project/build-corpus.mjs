@@ -281,6 +281,14 @@ for (const r of kept) {
     sources: r.sources || [r.source], md,
   }, null, 1))
 }
+// verify 的 2b) 截断断言读这个文件：缺它就会静默跳过。合并语料没有"端点总数"，
+// 但 rawTotal/unique/kept 三个数仍能证明"没有悄悄少归档"，所以如实写出来。
+writeFileSync(join(OUT, 'links/enumerate_meta.json'), JSON.stringify({
+  source: 'merged', target: 'local-corpus', collected: merged.length, kept: kept.length,
+  rawTotal: all.length, unique: merged.length, limit: kept.length,
+  totals: 0, reachedEnd: true, duplicates: dupDropped, truncated: false, sampled: false,
+  createdAt: new Date().toISOString(),
+}, null, 1))
 writeFileSync(join(OUT, 'manifest.json'), JSON.stringify({
   builtAt: new Date().toISOString(), minChars: MIN_CHARS,
   perSourceRaw: perSource, rawTotal: all.length, unique: merged.length,

@@ -77,7 +77,14 @@ export function verifyProject(root, opts = {}) {
   say(`1) 枚举 ${arts.length} 条，唯一 ${ids.size} ${A(ids.size === arts.length, 'articles 有重复 id')}`)
 
   const missing = arts.filter((a) => !existsSync(join(root, 'tmp_body', a.id + '.json')))
-  say(`2) 正文覆盖 ${arts.length - missing.length}/${arts.length} ${A(!missing.length, '正文缺失 ' + missing.length + ' 篇')}`)
+  // 正文为空的条目同样算失败：只判文件存在时，一个 {"md":""} 的坏文件能让"覆盖 6000/6000 ✅"变成谎话
+  const emptyBody = arts.filter((a) => {
+    try {
+      const b = JSON.parse(readFileSync(join(root, 'tmp_body', a.id + '.json'), 'utf8'))
+      return !String(b.md || '').trim()
+    } catch { return false }
+  })
+  say(`2) 正文覆盖 ${arts.length - missing.length}/${arts.length} ${A(!missing.length, '正文缺失 ' + missing.length + ' 篇')}${emptyBody.length ? ` · 空正文 ${emptyBody.length} 篇 ` + A(false, '正文为空 ' + emptyBody.length + ' 篇') : ''}`)
   if (missing.length) say('   缺: ' + missing.slice(0, 6).map((a) => a.id).join(','))
 
   const mp = join(root, 'links/enumerate_meta.json')
@@ -163,7 +170,11 @@ export function verifyProject(root, opts = {}) {
       const t = readFileSync(join(hd, files[i]), 'utf8')
       const rows = (t.match(/href="#a-\d+"/g) || []).length
       const imgs = t.split(IMG_CLASS).length - 1
-      const expect = (series[i] && series[i].articles ? series[i].articles : []).filter((a) => existsSync(join(root, 'tmp_body', a.id + '.json'))).length
+      // 用文件名里的编号定位分卷：buildSeries 会跳过空卷但编号仍按原序号，
+      // 用数组下标 i 取 series[i] 会让"跳过一次"之后每一册都误报目录不一致
+      const nn = Number(String(files[i]).replace(/\D+/g, ''))
+      const entry = series[nn - 1] || series[i]
+      const expect = (entry && entry.articles ? entry.articles : []).filter((a) => existsSync(join(root, 'tmp_body', a.id + '.json'))).length
       const okRow = rows > 0 && rows === expect
       if (!okRow) tocBad++
       say(`5) ${files[i]}: 目录 ${rows}/${expect} 条，图片 ${imgs} 张 ${A(okRow, files[i] + ' 目录与篇数不一致')}`)
